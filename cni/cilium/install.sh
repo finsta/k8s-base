@@ -26,9 +26,11 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 subst "$values_src" >"$tmp/values.yaml"
+# configs in their own directory: kubectl apply -f DIR takes them all (-f takes one path)
+mkdir "$tmp/configs"
 for f in "$configs"/*.yaml; do
   [[ ${f##*/} == kustomization.yaml ]] && continue
-  subst "$f" >"$tmp/config-${f##*/}"
+  subst "$f" >"$tmp/configs/${f##*/}"
 done
 
 have=$(helm -n "$NAMESPACE" list --filter "^$RELEASE\$" -o json | jq -r '.[0].chart // empty')
@@ -41,7 +43,7 @@ if ! confirm; then
   log "  would: helm upgrade --install $RELEASE (cilium $CNI_VERSION; server-side dry run OK) with:"
   grep -v -e '^ *#' -e '^ *$' "$tmp/values.yaml" | sed 's/^/    /'
   if kubectl get crd ciliumloadbalancerippools.cilium.io >/dev/null 2>&1; then
-    kubectl apply --server-side --field-manager=k8s-base --dry-run=server -f "$tmp"/config-*.yaml >/dev/null
+    kubectl apply --server-side --field-manager=k8s-base --dry-run=server -f "$tmp/configs" >/dev/null
     log "  would: apply the LB IPAM pool and L2 policy (server-side dry run OK)"
   else
     log "  would: apply the LB IPAM pool ($LB_POOL_START-$LB_POOL_END) and L2 policy ($NODE_INTERFACE) once Cilium's CRDs exist"
@@ -60,7 +62,7 @@ for crd in ciliumloadbalancerippools.cilium.io ciliuml2announcementpolicies.cili
   kubectl wait --for=condition=Established --timeout=60s "crd/$crd"
 done
 log "  + apply the LB IPAM pool and L2 announcement policy"
-kubectl apply --server-side --field-manager=k8s-base -f "$tmp"/config-*.yaml
+kubectl apply --server-side --field-manager=k8s-base -f "$tmp/configs"
 
 log "  waiting for every node to be Ready (up to 10 min)"
 kubectl wait --for=condition=Ready node --all --timeout=10m
