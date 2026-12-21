@@ -1,0 +1,10 @@
+# LoadBalancer IPs for Services and the shared Gateway, from the cluster's
+# variables (outside the router's DHCP range).
+apiVersion: cilium.io/v2
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: default
+spec:
+  blocks:
+    - start: "${LB_POOL_START}"
+      stop: "${LB_POOL_END}"

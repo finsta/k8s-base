@@ -1,0 +1,45 @@
+# Cilium's Helm values: used by the bootstrap (cni/cilium/install.sh) and, later,
+# by the Flux HelmRelease that adopts the release, so the two never differ.
+# Each $${NAME} is one of the cluster's variables: from the env file at
+# bootstrap, from the flux-system/cluster-vars ConfigMap
+# (postBuild.substituteFrom) under Flux.
+# Written for chart 1.20.x.
+
+cluster:
+  name: ${CLUSTER_NAME}
+
+# No kube-proxy. Every node is an RKE2 server with its own API server, so Cilium
+# talks to localhost and never depends on the API VIP.
+kubeProxyReplacement: ${KUBE_PROXY_REPLACEMENT}
+k8sServiceHost: localhost
+k8sServicePort: 6443
+
+# Only the node's primary NIC. VFs and extra NICs are left to DRA.
+devices: ${NODE_INTERFACE}
+
+# RKE2 gives each node a pod CIDR out of its cluster-cidr. The nodes share one L2
+# segment (the node VLAN), so pod traffic is routed natively with a direct route
+# per node, and masqueraded in eBPF.
+ipam:
+  mode: kubernetes
+routingMode: native
+ipv4NativeRoutingCIDR: ${POD_CIDR}
+autoDirectNodeRoutes: true
+bpf:
+  masquerade: true
+
+# LoadBalancer IPs from LB IPAM (the pool in infrastructure/configs/cilium),
+# answered for by ARP on the node interface. L2 announcements take a lease per
+# Service, so the API client limit is raised from the default 5/10 (Cilium's
+# guidance: qps about #services / leaseRenewDeadline, burst a little higher).
+l2announcements:
+  enabled: true
+k8sClientRateLimit:
+  qps: 20
+  burst: 40
+
+# The shared Gateway (phase 4). Needs the Gateway API CRDs before Cilium starts.
+gatewayAPI:
+  enabled: true
+  enableAlpn: true
+  enableAppProtocol: true

@@ -1,0 +1,10 @@
+# Answer ARP for LoadBalancer IPs on the node interface only, from any node.
+# The doubled dollar is a literal one (the regex anchor), for the bootstrap and Flux.
+apiVersion: cilium.io/v2alpha1
+kind: CiliumL2AnnouncementPolicy
+metadata:
+  name: default
+spec:
+  interfaces:
+    - "^${NODE_INTERFACE}$$"
+  loadBalancerIPs: true

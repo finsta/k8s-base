@@ -1,0 +1,7 @@
+# For Flux later (postBuild.substituteFrom: cluster-vars). The bootstrap applies
+# the same files with the variables filled in.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - lb-pool.yaml
+  - l2-policy.yaml

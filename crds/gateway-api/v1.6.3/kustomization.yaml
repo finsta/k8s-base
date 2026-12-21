@@ -1,0 +1,6 @@
+# Gateway API v1.6.3 CRDs, vendored by crds/gateway-api/vendor.sh. For Flux later;
+# the bootstrap applies the <channel>-install.yaml it's given.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - standard-install.yaml
