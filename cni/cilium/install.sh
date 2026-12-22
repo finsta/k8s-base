@@ -10,7 +10,9 @@
 #
 # Once Flux owns them (the HelmRelease in infrastructure/controllers/cilium, and
 # the configs), each is left to Flux, which gets CNI_VERSION and the rest from
-# cluster-vars. REPO, RELEASE and NAMESPACE must match helmrelease.yaml.
+# cluster-vars. REPO, RELEASE and NAMESPACE must match helmrelease.yaml. Once
+# helm-controller runs the release, the Helm CLI's field manager is dropped from
+# its objects (drop_helm_cli_manager in bootstrap/lib.sh).
 set -euo pipefail
 source "$(dirname "$0")/../../bootstrap/lib.sh"
 need CNI_VERSION CLUSTER_NAME KUBE_PROXY_REPLACEMENT POD_CIDR NODE_INTERFACE LB_POOL_START LB_POOL_END
@@ -52,6 +54,8 @@ if ! confirm; then
     helm "${helm_args[@]}" --dry-run=server >/dev/null
     log "  would: helm upgrade --install $RELEASE (cilium $CNI_VERSION; server-side dry run OK) with:"
     grep -v -e '^ *#' -e '^ *$' "$tmp/values.yaml" | sed 's/^/    /'
+  else
+    drop_helm_cli_manager "$RELEASE" "$NAMESPACE"
   fi
   if [[ -z $cfg_owner ]]; then
     if kubectl get crd ciliumloadbalancerippools.cilium.io >/dev/null 2>&1; then
@@ -67,6 +71,8 @@ fi
 if [[ -z $rel_owner ]]; then
   log "  + helm upgrade --install $RELEASE cilium $CNI_VERSION"
   helm "${helm_args[@]}" --wait --timeout 15m
+else
+  drop_helm_cli_manager "$RELEASE" "$NAMESPACE"
 fi
 kubectl -n "$NAMESPACE" rollout status ds/cilium --timeout=10m
 kubectl -n "$NAMESPACE" rollout status deploy/cilium-operator --timeout=10m

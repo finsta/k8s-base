@@ -12,7 +12,9 @@
 #      flux/sync.yaml (FLUX_REPO at FLUX_BRANCH, FLUX_PATH) when FLUX_REPO is set
 # Once Flux manages itself (flux/kustomization.yaml, applied by a Kustomization in
 # the Flux repo), 2 and 4 are left to Flux, which gets the versions from
-# cluster-vars; 1 and 3 always stay here, since they never go in git.
+# cluster-vars; 1 and 3 always stay here, since they never go in git. Once
+# helm-controller runs the operator's release, the Helm CLI's field manager is
+# dropped from its objects (drop_helm_cli_manager in lib.sh).
 # Done when the FluxInstance is Ready. With a sync, its health check covers the
 # sync Kustomization, so it's Ready only once FLUX_PATH in the Flux repo builds
 # and applies; when it isn't, this says whether the fetch or the path failed.
@@ -88,6 +90,8 @@ if ! confirm; then
   if [[ -z $op_owner ]]; then
     ophelm "${op_args[@]}" --create-namespace --dry-run=server >/dev/null
     log "  would: helm upgrade --install flux-operator ${FLUX_OPERATOR_VERSION#v} (server-side dry run OK)"
+  else
+    drop_helm_cli_manager flux-operator "$NS"
   fi
   [[ -n ${FLUX_REPO:-} && -n $git_key ]] && log "  would: apply $NS/$GIT_SECRET (identity, known_hosts for $host)"
   if [[ -z $fi_owner ]]; then
@@ -108,6 +112,8 @@ kubectl apply --server-side --field-manager=k8s-base -f "$tmp/cluster-vars.yaml"
 if [[ -z $op_owner ]]; then
   log "  + helm upgrade --install flux-operator ${FLUX_OPERATOR_VERSION#v}"
   ophelm "${op_args[@]}" --wait --timeout 10m
+else
+  drop_helm_cli_manager flux-operator "$NS"
 fi
 kubectl wait --for=condition=Established --timeout=60s crd/fluxinstances.fluxcd.controlplane.io
 
