@@ -1,0 +1,38 @@
+# The Flux HelmRelease that adopts the flux-operator release the bootstrap's
+# flux step made: the same chart, release name and namespace, and no values.
+# The step leaves the release to Flux once this HelmRelease exists.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: flux-operator
+  namespace: flux-system
+spec:
+  url: oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator
+  ref:
+    # exactly this version: a v-prefixed semver constraint matches the chart's
+    # tag without the v
+    semver: "${FLUX_OPERATOR_VERSION}"
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+  interval: 24h
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: flux-operator
+  namespace: flux-system
+  annotations:
+    # Never uninstall the operator because this object left the source.
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  releaseName: flux-operator
+  interval: 1h
+  timeout: 10m
+  chartRef:
+    kind: OCIRepository
+    name: flux-operator
+  upgrade:
+    # The default (Create) never updates CRDs, including the FluxInstance CRD
+    # a new operator version brings.
+    crds: CreateReplace

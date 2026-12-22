@@ -4,9 +4,19 @@ What a new Kubernetes cluster needs before Flux can run it: the Gateway API CRDs
 
 Nothing here knows how the cluster was built. Its only input is an **env file**: the cluster's variables as shell assignments, plus a kubeconfig. For the homelab, `lab-infra` renders the env file from its inventory (`build/cluster/cluster.env`) and pins this repo by commit (`cluster.base.ref`).
 
-The same files serve the bootstrap now and Flux later:
+The same files serve the bootstrap first and Flux afterwards:
 - **Values and configs.** The Cilium values and configs are written with `${VAR}` placeholders. The bootstrap fills them from the env file. Under Flux, `postBuild.substituteFrom` fills them from a `cluster-vars` ConfigMap holding the same variables.
-- **Adoption.** The phase 4 Flux repo adds this repo as a second `GitRepository` at the same ref. It adopts the Helm release and the CRDs from these same files, so nothing is defined twice.
+- **Adoption.** The Flux repo adds this repo as a second `GitRepository` at the same ref (`K8S_BASE_REF`) and points one Flux Kustomization at each of these paths, so nothing is defined twice:
+
+  | Path | Adopts |
+  |---|---|
+  | `crds/gateway-api/<GATEWAY_API_VERSION>` | the Gateway API CRDs (no substitution) |
+  | `infrastructure/controllers/<CNI>` | the CNI's Helm release, through a HelmRelease with `values.yaml` as its values |
+  | `infrastructure/configs/<CNI>` | the LB IPAM pool and L2 announcement policy |
+  | `flux` | Flux itself: the `flux-operator` release, through a HelmRelease, and the `FluxInstance` with its sync |
+
+  All but the CRDs substitute from `cluster-vars`. For the homelab these Kustomizations are in wtflux, `clusters/lab/k8s-base.yaml`.
+- **Handover.** Once a Flux Kustomization applies an object (it carries kustomize-controller's labels), the step that made it leaves it alone and says so. Flux applies the same files with the same variables, and a changed value applied by the bootstrap would conflict with Flux's field manager. So after adoption, a version or value change goes: edit the env file's source, rerun the bootstrap, which updates `cluster-vars`, and Flux follows. The `cluster-vars` ConfigMap, `sops-age` and the deploy-key Secret never go in git and always stay with the bootstrap.
 
 ## Usage
 
@@ -28,12 +38,12 @@ It needs kubectl, helm (4.x), jq, yq (mikefarah v4) and perl.
 
 | Step | Does | Reads |
 |---|---|---|
-| `gateway-api` | Applies the vendored Gateway API CRDs server-side and waits until they're established. Refuses to downgrade. | `GATEWAY_API_VERSION`, `GATEWAY_API_CHANNEL` |
+| `gateway-api` | Applies the vendored Gateway API CRDs server-side and waits until they're established. Refuses to downgrade, even once Flux owns them. | `GATEWAY_API_VERSION`, `GATEWAY_API_CHANNEL` |
 | `cni` | Runs `cni/$CNI/install.sh` (contract in [cni/README.md](cni/README.md)). Done when every node is Ready. | `CNI`, plus whatever that CNI needs |
 | `sops` | Creates the `flux-system/sops-age` Secret (`age.agekey`) from `--age-key`. Leaves an identical key alone. Never replaces a different key, because that would break decryption; delete the Secret by hand to rotate. | `--age-key` |
-| `flux` | Applies the `flux-system/cluster-vars` ConfigMap, with every variable in the env file. Installs the Flux Operator (Helm release `flux-operator`). Applies the `FluxInstance` from `flux/flux-instance.yaml`, whose sync Kustomization decrypts with `sops-age` and substitutes from `cluster-vars`. With `FLUX_REPO` set, it also creates the `flux-system/flux-system` deploy-key Secret, using the host keys pinned in `flux/known_hosts`, and syncs `FLUX_REPO` at `FLUX_BRANCH`, `FLUX_PATH`. It waits for the FluxInstance to be Ready. With a sync, that includes the sync Kustomization, so `FLUX_PATH` must exist on `FLUX_BRANCH`, pushed. When it isn't Ready, the step says whether the fetch or the path failed. | `FLUX_OPERATOR_VERSION`, `FLUX_VERSION`, `FLUX_REPO`, `FLUX_BRANCH`, `FLUX_PATH`, `--git-key` |
+| `flux` | Applies the `flux-system/cluster-vars` ConfigMap, with every variable in the env file and labelled `reconcile.fluxcd.io/watch: Enabled`, so Flux reacts to a change at once. Installs the Flux Operator (Helm release `flux-operator`). Applies the `FluxInstance` from `flux/flux-instance.yaml`, whose sync Kustomization decrypts with `sops-age` and substitutes from `cluster-vars`. With `FLUX_REPO` set, it also creates the `flux-system/flux-system` deploy-key Secret, using the host keys pinned in `flux/known_hosts`, and syncs `FLUX_REPO` at `FLUX_BRANCH`, `FLUX_PATH` (`flux/sync.yaml`). It waits for the FluxInstance to be Ready. With a sync, that includes the sync Kustomization, so `FLUX_PATH` must exist on `FLUX_BRANCH`, pushed. When it isn't Ready, the step says whether the fetch or the path failed. | `FLUX_OPERATOR_VERSION`, `FLUX_VERSION`, `FLUX_REPO`, `FLUX_BRANCH`, `FLUX_PATH`, `--git-key` |
 
-Each step is idempotent. `--dry-run`, the default, runs server-side dry runs and changes nothing.
+Each step is idempotent, and leaves whatever Flux has adopted alone (Handover, above). `--dry-run`, the default, runs server-side dry runs and changes nothing.
 
 ## Layout
 
@@ -41,9 +51,12 @@ Each step is idempotent. `--dry-run`, the default, runs server-side dry runs and
 bootstrap/                bootstrap.sh, lib.sh (helpers, ${VAR} substitution), steps/NN-<name>.sh
 cni/<name>/install.sh     one per CNI; only cilium is built
 crds/gateway-api/<ver>/   vendored release CRDs + SHA256SUMS + kustomization.yaml (vendor.sh adds a version)
-flux/                     flux-instance.yaml (the FluxInstance), known_hosts (pinned Git host keys)
+flux/                     flux-instance.yaml (the FluxInstance), sync.yaml (its sync of the Flux repo),
+                          operator.yaml (HelmRelease for the operator), kustomization.yaml (for Flux),
+                          known_hosts (pinned Git host keys)
 infrastructure/
-  controllers/cilium/     values.yaml: Helm values for the bootstrap and the Flux HelmRelease
+  controllers/cilium/     values.yaml: Helm values for the bootstrap and the Flux HelmRelease;
+                          helmrelease.yaml, kustomization.yaml (for Flux)
   configs/cilium/         LB IPAM pool, L2 announcement policy
 ```
 
@@ -64,8 +77,10 @@ To move Gateway API: run `crds/gateway-api/vendor.sh <version>`, commit, then ch
 - **Git host keys are pinned, never scanned.** `flux/known_hosts` holds github.com's ed25519 key, checked against GitHub's published fingerprint `SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU`. To sync from another host, add its key there first.
 - **`FLUX_REPO` must be an `ssh://` URL.** Flux doesn't take scp-style `git@host:path`.
 - **The sync Kustomization substitutes `cluster-vars` across everything under `FLUX_PATH`.** That includes Kustomization objects defined there, and the substitution happens before they're applied. A child Kustomization that needs the variables itself sets its own `postBuild.substituteFrom`.
+- **Flux manages itself** once the Flux repo applies `flux/` (see Adoption). The FluxInstance and the operator's HelmRelease carry `kustomize.toolkit.fluxcd.io/prune: disabled`, and the Cilium HelmRelease does too, so moving one between paths in git never uninstalls it.
+- **kustomize-controller runs with `--override-manager=k8s-base`** (a patch in the FluxInstance). Objects the bootstrap applied keep its field manager until Flux applies them; then kustomize-controller drops it, so Flux alone owns every field and a field removed in git is removed in the cluster. helm-controller adopts the Helm releases by upgrading them to the next revision. They were installed by the Helm 4 CLI with server-side apply, and helm-controller's upgrades follow that and force conflicts with other field managers.
 - **The operator's chart is pulled with an empty Docker config.** It's public, and a Docker Desktop credential helper in `~/.docker/config.json` breaks OCI pulls when Docker isn't running.
 
 ## Variable syntax
 
-`${NAME}` is replaced with the variable's value, and an unset variable is an error. `$$` is a literal `$`. Flux's `postBuild` substitution reads the same syntax. Don't write `${...}` in a comment in these files, because it gets substituted too.
+`${NAME}` is replaced with the variable's value, and an unset variable is an error. `$$` is a literal `$`. Flux's `postBuild` substitution reads the same syntax, but replaces an unset variable with an empty string. Don't write `${...}` in a comment in these files, because it gets substituted too.

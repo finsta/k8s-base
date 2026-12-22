@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Step gateway-api: the Gateway API CRDs, from the release vendored in
 # crds/gateway-api/<GATEWAY_API_VERSION>/<GATEWAY_API_CHANNEL>-install.yaml.
-# Applied server-side; Flux takes the fields over later from the same files.
-# Refuses to downgrade.
+# Applied server-side; Flux takes them over later from the same files. Refuses
+# to downgrade, even once Flux owns them: Flux gets GATEWAY_API_VERSION from
+# cluster-vars, which the flux step updates after this check.
 set -euo pipefail
 source "$(dirname "$0")/../lib.sh"
 need GATEWAY_API_VERSION GATEWAY_API_CHANNEL
@@ -18,6 +19,10 @@ log "  installed: ${have:-none}; vendored: $GATEWAY_API_VERSION ($GATEWAY_API_CH
 if [[ -n $have && $have != "$GATEWAY_API_VERSION" ]]; then
   newest=$(printf '%s\n' "${have#v}" "${GATEWAY_API_VERSION#v}" | sort -V | tail -1)
   [[ $newest == "${GATEWAY_API_VERSION#v}" ]] || die "the cluster has Gateway API $have, newer than $GATEWAY_API_VERSION: refusing to downgrade"
+fi
+if owner=$(flux_owner crd gateways.gateway.networking.k8s.io); then
+  log "  managed by Flux (Kustomization $owner): left alone"
+  exit 0
 fi
 
 crds=$(awk '/^kind: CustomResourceDefinition/ {c = 1} c && /^  name:/ {print "crd/" $2; c = 0}' "$dir/$file")

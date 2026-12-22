@@ -1,0 +1,18 @@
+# For Flux (postBuild.substituteFrom: cluster-vars): the HelmRelease that adopts
+# the bootstrap's release, with values.yaml as its values. The bootstrap reads
+# values.yaml directly.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - helmrelease.yaml
+configMapGenerator:
+  - name: cilium-values
+    namespace: kube-system
+    files:
+      - values.yaml
+    options:
+      # a fixed name for valuesFrom; the label makes helm-controller upgrade as
+      # soon as the values change, instead of at the next interval
+      disableNameSuffixHash: true
+      labels:
+        reconcile.fluxcd.io/watch: Enabled

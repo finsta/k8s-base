@@ -1,0 +1,11 @@
+# For Flux (postBuild.substituteFrom: cluster-vars): Flux managing its own
+# install, the operator's Helm release and the FluxInstance with its sync. The
+# bootstrap's flux step installs the same things and leaves them to Flux once
+# Flux owns them. A Flux repo is required here.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - operator.yaml
+  - flux-instance.yaml
+patches:
+  - path: sync.yaml

@@ -1,11 +1,15 @@
 # The Flux installation, managed by the Flux Operator (bootstrap step flux). The
 # operator reconciles only a FluxInstance named flux, in its own namespace.
-# bootstrap/steps/40-flux.sh adds spec.sync when the cluster has a Flux repo.
+# With a Flux repo, spec.sync comes from sync.yaml: bootstrap/steps/40-flux.sh
+# merges it in, and Flux (kustomization.yaml) patches it in.
 apiVersion: fluxcd.controlplane.io/v1
 kind: FluxInstance
 metadata:
   name: flux
   namespace: flux-system
+  annotations:
+    # Never delete Flux because this object left the source (a path move).
+    kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   distribution:
     version: "${FLUX_VERSION}"
@@ -40,3 +44,14 @@ spec:
               substituteFrom:
                 - kind: ConfigMap
                   name: cluster-vars
+      # Objects the bootstrap applied carry its field manager (k8s-base). Once a
+      # Flux Kustomization applies the same object, kustomize-controller drops
+      # that manager, so Flux alone owns every field and removing one in git
+      # removes it in the cluster.
+      - target:
+          kind: Deployment
+          name: kustomize-controller
+        patch: |
+          - op: add
+            path: /spec/template/spec/containers/0/args/-
+            value: --override-manager=k8s-base

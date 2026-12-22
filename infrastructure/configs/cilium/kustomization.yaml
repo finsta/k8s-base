@@ -1,5 +1,5 @@
-# For Flux later (postBuild.substituteFrom: cluster-vars). The bootstrap applies
-# the same files with the variables filled in.
+# For Flux (postBuild.substituteFrom: cluster-vars). The bootstrap applies the
+# same files with the variables filled in, until Flux owns them.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:

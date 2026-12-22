@@ -46,6 +46,22 @@ secret_matches() {
 }
 secret_exists() { kubectl -n "$1" get secret "$2" >/dev/null 2>&1; }
 
+# flux_owner KIND NAME [NAMESPACE]: prints the Flux Kustomization (namespace/name)
+# that applies the object, from kustomize-controller's labels; 1 if none does
+# (or KIND doesn't exist yet). Once Flux owns something the bootstrap installed,
+# a step leaves it alone: Flux applies the same files with the same variables
+# (cluster-vars), and a changed value applied here would conflict with Flux's
+# field manager.
+flux_owner() {
+  local ns=() owner
+  [[ -n ${3:-} ]] && ns=(-n "$3")
+  owner=$(kubectl "${ns[@]}" get "$1" "$2" -o json 2>/dev/null | jq -r '.metadata.labels // {}
+    | select(has("kustomize.toolkit.fluxcd.io/name"))
+    | .["kustomize.toolkit.fluxcd.io/namespace"] + "/" + .["kustomize.toolkit.fluxcd.io/name"]') || return 1
+  [[ -n $owner ]] || return 1
+  printf '%s\n' "$owner"
+}
+
 # wait_until DESC TIMEOUT COMMAND...: poll every 10 s; 1 on timeout
 wait_until() {
   local desc=$1 t=$2 i=0

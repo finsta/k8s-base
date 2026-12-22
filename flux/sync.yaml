@@ -1,0 +1,16 @@
+# The FluxInstance's sync of the Flux repo, used only when FLUX_REPO is set:
+# bootstrap/steps/40-flux.sh merges spec.sync into flux-instance.yaml, and
+# kustomization.yaml patches it in for Flux, so both write the same sync. The
+# pullSecret is the deploy key Secret the flux step creates.
+apiVersion: fluxcd.controlplane.io/v1
+kind: FluxInstance
+metadata:
+  name: flux
+  namespace: flux-system
+spec:
+  sync:
+    kind: GitRepository
+    url: "${FLUX_REPO}"
+    ref: "refs/heads/${FLUX_BRANCH}"
+    path: "${FLUX_PATH}"
+    pullSecret: flux-system

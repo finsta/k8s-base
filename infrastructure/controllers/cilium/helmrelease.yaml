@@ -1,0 +1,43 @@
+# The Flux HelmRelease that adopts the release cni/cilium/install.sh made: the
+# same chart repo, release name, namespace and values (values.yaml, as the
+# cilium-values ConfigMap). install.sh leaves the release to Flux once this
+# HelmRelease exists.
+#
+# Adoption is a Helm upgrade to the next revision with identical manifests. The
+# bootstrap's Helm 4 CLI installed with server-side apply, and upgrades follow
+# the release's previous method (serverSideApply: auto), which forces conflicts
+# with other field managers.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: cilium
+  namespace: kube-system
+spec:
+  url: https://helm.cilium.io
+  interval: 24h
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: cilium
+  namespace: kube-system
+  annotations:
+    # Never uninstall the CNI because this object left the source (a path move):
+    # removing Cilium takes every pod's network with it.
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  releaseName: cilium
+  interval: 1h
+  # as long as the bootstrap's helm --wait
+  timeout: 15m
+  chart:
+    spec:
+      chart: cilium
+      version: "${CNI_VERSION}"
+      sourceRef:
+        kind: HelmRepository
+        name: cilium
+      interval: 24h
+  valuesFrom:
+    - kind: ConfigMap
+      name: cilium-values
